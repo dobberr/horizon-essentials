@@ -1,10 +1,10 @@
 [mod]
 id = "horizon-essentials-tp"
-version = "0.2.2"
+version = "0.2.3"
 priority = 100
 
 [compatibility]
-horizon_revision = "9669600c389ad6d205db4ec0bb061935f2a38d0c"
+horizon_revision = "b282ca2b34f6031f167fa8ed116f9f6f06246602"
 
 # Pure logic (also compiled by crates/ess-standalone for fast tests).
 [[module]]
@@ -23,7 +23,7 @@ source = "ess_glue_tp.rs"
 # Levels compatibility helper for parked level chunk and mob access.
 [[module]]
 id = "levels-compat"
-file = "crates/horizon-client/src/game/levels.rs"
+file = "crates/horizon-client/src/game/world/levels.rs"
 name = "ess_levels"
 source = "ess_levels.rs"
 visibility = "pub"

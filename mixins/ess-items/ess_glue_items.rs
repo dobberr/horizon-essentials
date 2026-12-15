@@ -54,74 +54,16 @@ thread_local! {
     static STASHED: RefCell<Vec<(u32, super::lan_stations::GuestStation)>> = const { RefCell::new(Vec::new()) };
 }
 
-struct WrapOpen<T>(T);
-
-trait Dispatch7 {
-    fn call_open(
-        &self,
-        hub: &mut horizon_client::lan::hub::Hub,
-        conn: u32,
-        menu: &str,
-        title: horizon_world::nbt::Tag,
-        pos: (i32, i32, i32),
-        slots: Slots,
-        items: Vec<Option<ItemStack>>,
-    );
-}
-
-impl<F: Fn(&mut horizon_client::lan::hub::Hub, u32, &str, horizon_world::nbt::Tag, (i32, i32, i32), Slots, Vec<Option<ItemStack>>, Option<Vec<u8>>)> Dispatch7 for WrapOpen<F> {
-    fn call_open(
-        &self,
-        hub: &mut horizon_client::lan::hub::Hub,
-        conn: u32,
-        menu: &str,
-        title: horizon_world::nbt::Tag,
-        pos: (i32, i32, i32),
-        slots: Slots,
-        items: Vec<Option<ItemStack>>,
-    ) {
-        (self.0)(hub, conn, menu, title, pos, slots, items, None);
-    }
-}
-
-trait Dispatch6 {
-    fn call_open(
-        &self,
-        hub: &mut horizon_client::lan::hub::Hub,
-        conn: u32,
-        menu: &str,
-        title: horizon_world::nbt::Tag,
-        pos: (i32, i32, i32),
-        slots: Slots,
-        items: Vec<Option<ItemStack>>,
-    );
-}
-
-impl<F: Fn(&mut horizon_client::lan::hub::Hub, u32, &str, horizon_world::nbt::Tag, (i32, i32, i32), Slots, Vec<Option<ItemStack>>)> Dispatch6 for &WrapOpen<F> {
-    fn call_open(
-        &self,
-        hub: &mut horizon_client::lan::hub::Hub,
-        conn: u32,
-        menu: &str,
-        title: horizon_world::nbt::Tag,
-        pos: (i32, i32, i32),
-        slots: Slots,
-        items: Vec<Option<ItemStack>>,
-    ) {
-        (self.0)(hub, conn, menu, title, pos, slots, items);
-    }
-}
-
 fn hub_open_container(
     hub: &mut horizon_client::lan::hub::Hub,
     conn: u32,
     menu: &str,
-    title: horizon_world::nbt::Tag,
+    title: horizon_core::nbt::Tag,
     pos: (i32, i32, i32),
     slots: Slots,
     items: Vec<Option<ItemStack>>,
 ) {
-    (&WrapOpen(horizon_client::lan::hub::Hub::open_container)).call_open(hub, conn, menu, title, pos, slots, items);
+    hub.open_container(conn, menu, None, title, pos, slots, items, None);
 }
 
 fn ns(id: &str) -> String {
@@ -147,13 +89,13 @@ pub(super) fn to_stack(item: &Item) -> Option<ItemStack> {
         let tag = horizon_client_core::scoreboard::json_to_tag(&Value::Object(map));
         horizon_client::item_data::decode_components(Some(&tag))
     };
-    Some(ItemStack { item: Arc::from(ns(&item.id).as_str()), count: item.count as u32, damage, extra })
+    Some(ItemStack { item: Arc::from(ns(&item.id).as_str()), count: item.count as u32, damage, extra, stack_id: Default::default() })
 }
 
 /// Horizon's stack as Essentials' item.
 pub(super) fn from_stack(stack: &ItemStack) -> Item {
     let mut comps = Map::new();
-    if let Some(horizon_world::nbt::Tag::Compound(c)) = horizon_client::item_data::encode_components(stack) {
+    if let Some(horizon_core::nbt::Tag::Compound(c)) = horizon_client::item_data::encode_components(stack) {
         for (k, v) in c.iter() {
             let key = k.to_string_lossy();
             let bare = key.strip_prefix("minecraft:").unwrap_or(&key).to_string();
@@ -190,7 +132,7 @@ impl GameHost<'_, '_> {
         let back = self.game.enter_command_level(target);
         let out = f(self.game);
         if let Some(back) = back {
-            if let Err(e) = self.game.enter_level(None, back) {
+            if let Err(e) = self.game.enter_level(back) {
                 ::log::error!("[Essentials] could not put {} back: {e}", back.id());
             }
         }
@@ -209,19 +151,29 @@ impl GameHost<'_, '_> {
     }
     pub(super) fn items_set_slot(&mut self, player: Uuid, slot: usize, item: Option<Item>) {
         let stack = item.as_ref().and_then(to_stack);
-        let Some(g) = self.guest_mut(player) else { return };
-        match slot {
-            0..=35 => {
-                if g.inventory.len() <= slot {
-                    g.inventory.resize(36, None);
+        let applied = self.update_guest(player, |g| {
+            match slot {
+                0..=35 => {
+                    if g.inventory.len() <= slot {
+                        g.inventory.resize(36, None);
+                    }
+                    g.inventory[slot] = stack;
+                    true
                 }
-                g.inventory[slot] = stack;
+                36..=39 => {
+                    g.armor[39 - slot] = stack;
+                    true
+                }
+                40 => {
+                    g.offhand = stack;
+                    true
+                }
+                _ => false,
             }
-            36..=39 => g.armor[39 - slot] = stack,
-            40 => g.offhand = stack,
-            _ => return,
+        });
+        if applied == Some(true) {
+            self.send_inventory_of(player);
         }
-        self.send_inventory_of(player);
     }
     pub(super) fn items_held_slot(&mut self, player: Uuid) -> usize {
         self.guest(player).map_or(0, |g| g.selected)
@@ -234,29 +186,28 @@ impl GameHost<'_, '_> {
     }
     pub(super) fn items_set_ender_slot(&mut self, player: Uuid, slot: usize, item: Option<Item>) {
         let stack = item.as_ref().and_then(to_stack);
-        if let Some(g) = self.guest_mut(player) {
+        self.update_guest(player, |g| {
             if g.ender_items.len() < 27 {
                 g.ender_items.resize(27, None);
             }
             if slot < g.ender_items.len() {
                 g.ender_items[slot] = stack;
             }
-        }
+        });
     }
 
     /// Closes what the guest has open on the game's side (a station, a crafting table, a container's lid).
     fn close_open_menus(&mut self, conn: u32) {
-        let Some(mut lan) = self.game.lan.take() else { return };
-        self.game.lan_station_closed(&mut lan, conn, None);
-        self.game.lan_crafting_closed(&mut lan, conn, None);
-        self.game.guest_container_closed(&mut lan, conn);
-        self.game.lan = Some(lan);
+        if self.game.lan.is_none() { return; }
+        self.game.lan_station_closed(conn, None);
+        self.game.lan_crafting_closed(conn, None);
+        self.game.guest_container_closed(conn);
         PORTABLE.with_borrow_mut(|p| p.remove(&conn));
     }
 
     pub(super) fn items_open_container(&mut self, player: Uuid, container: &Container) -> bool {
         let Some(g) = self.guest(player) else { return false };
-        let (conn, dim) = (g.conn, g.dimension.clone());
+        let (conn, dim) = (g.conn, g.dimension.as_str().to_owned());
         let rows = container.rows.clamp(1, 6);
         let size = rows as usize * 9;
         let mut items: Vec<Option<ItemStack>> = container.items.iter().take(size).map(|i| i.as_ref().and_then(to_stack)).collect();
@@ -289,7 +240,7 @@ impl GameHost<'_, '_> {
 
     pub(super) fn items_open_station(&mut self, player: Uuid, station: Station) -> bool {
         let Some(g) = self.guest(player) else { return false };
-        let (conn, dim) = (g.conn, g.dimension.clone());
+        let (conn, dim) = (g.conn, g.dimension.as_str().to_owned());
         let pos = [g.position[0].floor() as i32, g.position[1].floor() as i32, g.position[2].floor() as i32];
         self.items_close_container(player);
         self.close_open_menus(conn);
@@ -312,9 +263,8 @@ impl GameHost<'_, '_> {
                 true
             }
             Station::Crafting => self.in_level(&dim, |game| {
-                let Some(mut lan) = game.lan.take() else { return false };
-                game.lan_open_crafting(&mut lan, conn, [pos[0], VEHICLE_KEY_Y, pos[2]]);
-                game.lan = Some(lan);
+                if game.lan.is_none() { return false; }
+                game.lan_open_crafting(conn, [pos[0], VEHICLE_KEY_Y, pos[2]]);
                 true
             }),
             other => {
@@ -327,13 +277,16 @@ impl GameHost<'_, '_> {
                     _ => "minecraft:stonecutter",
                 };
                 self.in_level(&dim, |game| {
-                    let Some(mut lan) = game.lan.take() else { return false };
-                    game.as_guest(&mut lan, conn, |g| {
-                        g.open_station(pos, block);
+                    game.as_guest(conn, |g| {
+                        g.open_station(pos, block, true);
                     });
-                    let window = lan.hub.guest(conn).map(|g| g.next_window);
-                    let open = lan.play.get(&conn).is_some_and(|p| p.station.is_some());
-                    game.lan = Some(lan);
+                    let (window, open) = match game.lan.as_ref() {
+                        Some(lan) => (
+                            lan.hub.guest(conn).map(|g| g.next_window),
+                            lan.menus.get(&conn).is_some_and(|m| m.station.is_some()),
+                        ),
+                        None => (None, false),
+                    };
                     if let (Some(window), true) = (window, open) {
                         PORTABLE.with_borrow_mut(|p| p.insert(conn, Portable { window }));
                     }
@@ -425,7 +378,7 @@ impl GameHost<'_, '_> {
                     let Some(res) = result(res) else { continue };
                     out.push(json!({"id": id, "type": "minecraft:crafting_transmute", "input": ing(input), "material": ing(material), "result": res}));
                 }
-                Recipe::Special(_) => {}
+                Recipe::Special(_) | Recipe::Mod(_) => {}
             }
         }
         for c in &recipes.cooking {
@@ -508,16 +461,16 @@ pub(super) fn hide_portable_stations(host: &mut super::lan::LanHost) {
     let conns: Vec<(u32, i32)> = PORTABLE.with_borrow(|p| p.iter().map(|(c, s)| (*c, s.window)).collect());
     for (conn, window) in conns {
         let current = host.hub.guest(conn).map(|g| g.next_window);
-        let Some(play) = host.play.get_mut(&conn) else {
+        let Some(menus) = host.menus.get_mut(&conn) else {
             PORTABLE.with_borrow_mut(|p| p.remove(&conn));
             continue;
         };
         // Another window opened since: that station (if any) is a real one.
-        if current != Some(window) || play.station.is_none() {
+        if current != Some(window) || menus.station.is_none() {
             PORTABLE.with_borrow_mut(|p| p.remove(&conn));
             continue;
         }
-        if let Some(st) = play.station.take() {
+        if let Some(st) = menus.station.take() {
             STASHED.with_borrow_mut(|s| s.push((conn, st)));
         }
     }
@@ -526,28 +479,32 @@ pub(super) fn hide_portable_stations(host: &mut super::lan::LanHost) {
 /// ...and come back right after (`lan_tables_tick`, HEAD: the next call in the same tick).
 pub(super) fn restore_portable_stations(host: &mut super::lan::LanHost) {
     for (conn, st) in STASHED.with_borrow_mut(std::mem::take) {
-        if let Some(play) = host.play.get_mut(&conn) {
-            play.station = Some(st);
+        if let Some(menus) = host.menus.get_mut(&conn) {
+            *menus.station = Some(st);
         }
     }
 }
 
 /// `lan_merchant_click` (HEAD, cancellable): the first check every container click goes through. A click in
 /// one of our plugin containers that its policy refuses is answered here (Break(true): handled, nothing moves).
-pub(super) fn on_click(game: &mut super::Game<'_>, host: &mut super::lan::LanHost, conn: u32, p: &play::ContainerClick) -> std::ops::ControlFlow<bool> {
+pub(super) fn on_click(game: &mut super::Game<'_>, conn: u32, p: &play::ContainerClick) -> std::ops::ControlFlow<bool> {
     use std::ops::ControlFlow::{Break, Continue};
-    let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else { return Continue(()) };
-    let menu = host.hub.guests[gi].menu.as_ref().filter(|m| m.window == p.container).map(|m| m.pos);
-    let Some(Some(pos)) = menu else { return Continue(()) };
-    let allowed = VIRTUALS.with_borrow(|all| {
-        all.iter().find(|v| v.conn == conn && v.key == pos && v.window == p.container).map(|v| match (&v.policy, usize::try_from(p.slot)) {
-            (None, _) => false,
-            (Some(_), Err(_)) => true,
-            (Some(policy), Ok(slot)) => policy.get(slot).copied().unwrap_or(true) && (p.input != 1 || policy.iter().all(|a| *a)),
-        })
-    });
+    let (gi, allowed) = {
+        let Some(host) = game.lan.as_ref() else { return Continue(()) };
+        let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else { return Continue(()) };
+        let menu = host.hub.guests[gi].menu.as_ref().filter(|m| m.window == p.container).map(|m| m.pos);
+        let Some(Some(pos)) = menu else { return Continue(()) };
+        let allowed = VIRTUALS.with_borrow(|all| {
+            all.iter().find(|v| v.conn == conn && v.key == pos && v.window == p.container).map(|v| match (&v.policy, usize::try_from(p.slot)) {
+                (None, _) => false,
+                (Some(_), Err(_)) => true,
+                (Some(policy), Ok(slot)) => policy.get(slot).copied().unwrap_or(true) && (p.input != 1 || policy.iter().all(|a| *a)),
+            })
+        });
+        (gi, allowed)
+    };
     if allowed == Some(false) {
-        resend_container(game, host, gi);
+        resend_container(game, gi);
         return Break(true);
     }
     Continue(())
@@ -562,16 +519,20 @@ fn mark(uuid: Uuid) {
 
 /// `guest_attack` (HEAD, cancellable): a player hitting another player with a `{player}` powertool runs it
 /// instead of the hit.
-pub(super) fn on_attack(game: &mut super::Game<'_>, host: &mut super::lan::LanHost, conn: u32, id: i32) -> std::ops::ControlFlow<()> {
+pub(super) fn on_attack(game: &mut super::Game<'_>, conn: u32, id: i32) -> std::ops::ControlFlow<Result<bool, mod_api::ActionRefused>> {
     use std::ops::ControlFlow::{Break, Continue};
-    let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else { return Continue(()) };
-    let uuid = host.hub.guests[gi].uuid;
+    let (uuid, held, defender) = {
+        let Some(host) = game.lan.as_ref() else { return Continue(()) };
+        let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else { return Continue(()) };
+        let uuid = host.hub.guests[gi].uuid;
+        let Some(defender) = host.hub.guests.iter().find(|g| g.entity_id == id && g.placed).map(|g| g.name.clone()) else { return Continue(()) };
+        let g = &host.hub.guests[gi];
+        let held = g.inventory.get(g.selected).and_then(opt_item);
+        (uuid, held, defender)
+    };
     mark(uuid);
-    let Some(defender) = host.hub.guests.iter().find(|g| g.entity_id == id && g.placed).map(|g| g.name.clone()) else { return Continue(()) };
-    let g = &host.hub.guests[gi];
-    let held = g.inventory.get(g.selected).and_then(opt_item);
     let used = super::ess_glue::with_ess(game, |ess, _| crate::game::ess_items::powertool_attack(ess, uuid, held.as_ref(), &defender)).unwrap_or(false);
-    if used { Break(()) } else { Continue(()) }
+    if used { Break(Ok(false)) } else { Continue(()) }
 }
 
 /// `reset_attack_strength` (HEAD): a guest's punch (a left click in the air or starting to dig; not an attack,
@@ -613,10 +574,12 @@ impl GameHost<'_, '_> {
 }
 
 /// A refused click: the client gets the container and its carried stack back as the server has them.
-fn resend_container(game: &mut super::Game<'_>, host: &mut super::lan::LanHost, gi: usize) {
+fn resend_container(game: &mut super::Game<'_>, gi: usize) {
+    let world = &game.world;
+    let Some(host) = game.lan.as_mut() else { return };
     let Some(menu) = host.hub.guests[gi].menu.as_ref() else { return };
-    let (window, size, slots) = (menu.window, menu.size, menu.slots);
-    let mut items = slots.read(&game.world, &host.hub.guests[gi]).unwrap_or_default();
+    let (window, size, slots) = (menu.window, menu.size, &menu.slots);
+    let mut items = slots.read(world, &host.hub.guests[gi]).unwrap_or_default();
     items.resize(size, None);
     for n in 0..36 {
         let i = if n < 27 { 9 + n } else { n - 27 };
@@ -625,10 +588,11 @@ fn resend_container(game: &mut super::Game<'_>, host: &mut super::lan::LanHost, 
     let net: Vec<_> = items.iter().map(|s| host.hub.stack(s)).collect();
     let carried = host.hub.guests[gi].carried.clone();
     let carried = host.hub.stack(&carried);
-    let g = &mut host.hub.guests[gi];
-    let Some(m) = g.menu.as_mut() else { return };
-    m.state = (m.state + 1) & 0x7FFF;
-    let state = m.state;
-    m.sent = items;
-    g.send(&C::ContainerSetContent(play::ContainerSetContent { container: window, state, items: net, carried }));
+    host.hub.guests.update(gi, |g| {
+        let Some(m) = g.menu.as_mut() else { return };
+        m.state = (m.state + 1) & 0x7FFF;
+        let state = m.state;
+        m.sent = items;
+        g.send(&C::ContainerSetContent(play::ContainerSetContent { container: window, state, items: net, carried }));
+    });
 }

@@ -1,10 +1,10 @@
 [mod]
 id = "horizon-essentials-world"
-version = "0.2.2"
+version = "0.2.3"
 priority = 100
 
 [compatibility]
-horizon_revision = "9669600c389ad6d205db4ec0bb061935f2a38d0c"
+horizon_revision = "b282ca2b34f6031f167fa8ed116f9f6f06246602"
 
 # Pure logic (also compiled by crates/ess-standalone for fast tests).
 [[module]]
@@ -51,10 +51,11 @@ source = "ess_protect.rs"
 [[injection]]
 id = "world-tick"
 kind = "HEAD"
-target = "horizon_client::game::native_hooks::Game<'_>::native_tick"
+target = "horizon_client::game::native_lifecycle::Game<'_>::native_lifecycle_server_tick_start"
 helper = "hook_world_tick.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "_world_running", ty = "bool", value = "world_running" },
 ]
 
 # keepinv / keepxp before a guest's drops: guest_die (which has macros) first calls guest_forget_digging for a
@@ -62,10 +63,10 @@ bindings = [
 [[injection]]
 id = "death"
 kind = "HEAD"
-target = "horizon_client::game::lan_actions::Game<'_>::guest_forget_digging"
+target = "horizon_client::game::lan_actions::mining::Game<'_>::guest_forget_digging"
 helper = "hook_world_death.rs"
 bindings = [
-  { name = "host", ty = "&mut LanHost", value = "&mut *host" },
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
   { name = "conn", ty = "u32", value = "conn" },
 ]
 
@@ -73,11 +74,11 @@ bindings = [
 [[injection]]
 id = "fly-flags"
 kind = "RETURN"
-target = "horizon_client::lan::guest::Guest::ability_flags"
+target = "horizon_client::lan::guest::Guest::abilities_packet"
 helper = "hook_fly_flags.rs"
 bindings = [
-  { name = "guest", ty = "&Guest", value = "&self" },
-  { name = "value", ty = "i8", value = "$value" },
+  { name = "guest", ty = "&Guest", value = "self" },
+  { name = "value", ty = "play::Clientbound", value = "$value" },
 ]
 
 [[injection]]
@@ -99,5 +100,5 @@ helper = "hook_god.rs"
 bindings = [
   { name = "motion", ty = "&mut PlayerMotion", value = "&mut *self" },
   { name = "resources", ty = "&HealthResources", value = "resources" },
-  { name = "source", ty = "&DamageTypeId", value = "&source" },
+  { name = "source", ty = "DamageTypeId", value = "source" },
 ]

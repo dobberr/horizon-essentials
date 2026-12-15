@@ -93,12 +93,15 @@ impl GameHost<'_, '_> {
 /// HEAD of `lan_open_sign_editor` (cancellable): an Essentials sign keeps its editor shut and is used on the
 /// next tick (interact listeners with the full host); another sign with text is that tick's interact event
 /// too, and its editor opens. The text is remembered for the edit's sign_change event.
-pub(super) fn on_open_sign_editor(game: &mut super::Game<'_>, host: &mut super::lan::LanHost, conn: u32, pos: [i32; 3], front: bool) -> ControlFlow<()> {
+pub(super) fn on_open_sign_editor(game: &mut super::Game<'_>, conn: u32, pos: [i32; 3], front: bool) -> ControlFlow<()> {
     if !super::ess_glue::serves(game) {
         return ControlFlow::Continue(());
     }
-    let Some(g) = host.hub.guests.iter().find(|g| g.conn == conn) else { return ControlFlow::Continue(()) };
-    let (uuid, world) = (g.uuid, g.dimension.clone());
+    let (uuid, world) = {
+        let Some(host) = game.lan.as_ref() else { return ControlFlow::Continue(()) };
+        let Some(g) = host.hub.guests.iter().find(|g| g.conn == conn) else { return ControlFlow::Continue(()) };
+        (g.uuid, g.dimension.as_str().to_owned())
+    };
     let Some(old) = read_sign(game, &world, pos) else { return ControlFlow::Continue(()) };
     if old.iter().any(|l| !l.is_empty()) {
         CLICKED.with_borrow_mut(|c| c.push((uuid, world.clone(), pos)));
@@ -115,12 +118,15 @@ pub(super) fn on_open_sign_editor(game: &mut super::Game<'_>, host: &mut super::
 
 /// HEAD of `lan_open_container` (cancellable): opening a chest, furnace... is that block's interact event,
 /// decided now with a detached host ([Protection]).
-pub(super) fn on_open_container(game: &mut super::Game<'_>, host: &mut super::lan::LanHost, conn: u32, pos: [i32; 3]) -> ControlFlow<bool> {
+pub(super) fn on_open_container(game: &mut super::Game<'_>, conn: u32, pos: [i32; 3]) -> ControlFlow<bool> {
     if !super::ess_glue::serves(game) {
         return ControlFlow::Continue(());
     }
-    let Some(g) = host.hub.guests.iter().find(|g| g.conn == conn) else { return ControlFlow::Continue(()) };
-    let (uuid, world) = (g.uuid, g.dimension.clone());
+    let (uuid, world) = {
+        let Some(host) = game.lan.as_ref() else { return ControlFlow::Continue(()) };
+        let Some(g) = host.hub.guests.iter().find(|g| g.conn == conn) else { return ControlFlow::Continue(()) };
+        (g.uuid, g.dimension.as_str().to_owned())
+    };
     let state = state_string(game, pos);
     let allow = with_ess(game, |ess, h| {
         let mut detached = Detached { game: &mut *h.game };
@@ -169,7 +175,7 @@ pub(super) fn on_tick(game: &mut super::Game<'_>) {
         .guests
         .iter()
         .filter(|g| g.placed)
-        .map(|g| (g.uuid, g.name.clone(), g.permission, Loc { world: g.dimension.clone(), x: g.position[0], y: g.position[1], z: g.position[2], yaw: g.yaw, pitch: g.pitch }))
+        .map(|g| (g.uuid, g.name.clone(), g.permission, Loc { world: g.dimension.as_str().to_owned(), x: g.position[0], y: g.position[1], z: g.position[2], yaw: g.yaw, pitch: g.pitch }))
         .collect();
     let online: Vec<Uuid> = players.iter().map(|p| p.0).collect();
     PLAYERS.with_borrow_mut(|p| *p = players);

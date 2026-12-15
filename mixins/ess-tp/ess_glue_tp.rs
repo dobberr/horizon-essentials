@@ -53,7 +53,7 @@ impl GameHost<'_, '_> {
         if let Some([x, y, z]) = g.spawn {
             return Some(Loc { world: "minecraft:overworld".into(), x, y, z, yaw: g.yaw, pitch: 0.0 });
         }
-        let (dim, pos, yaw, _) = g.respawn_elsewhere.clone()?;
+        let (dim, pos, yaw, _, _) = g.respawn_elsewhere.clone()?;
         Some(Loc { world: dim, x: f64::from(pos[0]) + 0.5, y: f64::from(pos[1]), z: f64::from(pos[2]) + 0.5, yaw, pitch: 0.0 })
     }
     pub(super) fn tp_block(&mut self, world: &str, pos: [i32; 3]) -> Option<String> {
@@ -85,7 +85,7 @@ impl GameHost<'_, '_> {
     /// The first block that is not see-through along the player's look, from the eyes (Bukkit getTargetBlock).
     pub(super) fn tp_target_block(&mut self, player: Uuid, max: f64) -> Option<[i32; 3]> {
         let g = self.guest(player)?;
-        let world = g.dimension.clone();
+        let world = g.dimension.as_str().to_owned();
         let eye = [g.position[0], g.position[1] + g.eye_height(), g.position[2]];
         let (yaw, pitch) = (f64::from(g.yaw).to_radians(), f64::from(g.pitch).to_radians());
         let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];

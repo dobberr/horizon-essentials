@@ -2,11 +2,11 @@
 # its own bundle in mixins/ess-<area>/ (its modules and hooks), so areas never edit this file.
 [mod]
 id = "horizon-essentials"
-version = "0.2.2"
+version = "0.2.3"
 priority = 100
 
 [compatibility]
-horizon_revision = "9669600c389ad6d205db4ec0bb061935f2a38d0c"
+horizon_revision = "b282ca2b34f6031f167fa8ed116f9f6f06246602"
 
 # ----- Pure modules (also compiled by crates/ess-standalone) -----
 [[module]]
@@ -68,7 +68,7 @@ source = "ess_glue.rs"
 [[injection]]
 id = "command"
 kind = "HEAD"
-target = "horizon_client::game::native_hooks::Game<'_>::native_command"
+target = "horizon_client::game::native_hooks::base::Game<'_>::native_command"
 helper = "hook_command.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
@@ -80,8 +80,34 @@ bindings = [
 [[injection]]
 id = "tick"
 kind = "HEAD"
-target = "horizon_client::game::native_hooks::Game<'_>::native_tick"
+target = "horizon_client::game::native_lifecycle::Game<'_>::native_lifecycle_server_tick_start"
 helper = "hook_tick.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "_world_running", ty = "bool", value = "world_running" },
+]
+
+# A guest's command on a server game: Essentials hears it at the top of guest_command.
+[[injection]]
+id = "player-command"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::base::Game<'_>::native_player_command"
+helper = "hook_player_command.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "player", ty = "u128", value = "player" },
+  { name = "command", ty = "&str", value = "command" },
+  { name = "canceled", ty = "&mut bool", value = "canceled" },
+]
+
+# A dedicated console or RCON line, before the dispatcher reads it.
+[[injection]]
+id = "console-command"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::dedicated::Game<'_>::console_line_allowed"
+helper = "hook_console_command.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "line", ty = "&str", value = "line" },
 ]

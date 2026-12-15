@@ -1,10 +1,10 @@
 [mod]
 id = "horizon-essentials-items"
-version = "0.2.2"
+version = "0.2.3"
 priority = 100
 
 [compatibility]
-horizon_revision = "9669600c389ad6d205db4ec0bb061935f2a38d0c"
+horizon_revision = "b282ca2b34f6031f167fa8ed116f9f6f06246602"
 
 # Pure logic (also compiled by crates/ess-standalone for fast tests).
 [[module]]
@@ -56,7 +56,6 @@ target = "horizon_client::game::lan_trading::Game<'_>::lan_merchant_click"
 helper = "hook_click.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
-  { name = "host", ty = "&mut crate::game::lan::LanHost", value = "&mut *host" },
   { name = "conn", ty = "u32", value = "conn" },
   { name = "p", ty = "&horizon_protocol::packets::play::ContainerClick", value = "p" },
 ]
@@ -66,11 +65,10 @@ bindings = [
 id = "attack"
 kind = "HEAD"
 cancellable = true
-target = "horizon_client::game::lan_actions::Game<'_>::guest_attack"
+target = "horizon_client::game::lan_actions::interaction::Game<'_>::guest_attack"
 helper = "hook_attack.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
-  { name = "host", ty = "&mut crate::game::lan::LanHost", value = "&mut *host" },
   { name = "conn", ty = "u32", value = "conn" },
   { name = "id", ty = "i32", value = "id" },
 ]
@@ -87,10 +85,10 @@ bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *s
 [[injection]]
 id = "use"
 kind = "HEAD"
-target = "horizon_client::game::lan_actions::Game<'_>::under_spawn_protection"
+target = "horizon_client::game::lan_actions::packets::Game<'_>::under_spawn_protection"
 helper = "hook_use.rs"
 bindings = [
-  { name = "host", ty = "&crate::game::lan::LanHost", value = "host" },
+  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
   { name = "gi", ty = "usize", value = "gi" },
 ]
 
@@ -99,7 +97,7 @@ bindings = [
 id = "vehicle-valid"
 kind = "HEAD"
 cancellable = true
-target = "horizon_client::game::lan_actions::Game<'_>::chest_vehicle_still_valid"
+target = "horizon_client::game::lan_actions::menus::Game<'_>::chest_vehicle_still_valid"
 helper = "hook_vehicle.rs"
 bindings = [{ name = "id", ty = "i32", value = "id" }]
 
@@ -118,11 +116,11 @@ id = "stations-hide"
 kind = "HEAD"
 target = "horizon_client::game::lan_stations::Game<'_>::lan_stations_tick"
 helper = "hook_stations.rs"
-bindings = [{ name = "host", ty = "&mut crate::game::lan::LanHost", value = "&mut *host" }]
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
 
 [[injection]]
 id = "stations-restore"
 kind = "HEAD"
 target = "horizon_client::game::lan_crafting::Game<'_>::lan_tables_tick"
 helper = "hook_tables.rs"
-bindings = [{ name = "host", ty = "&mut crate::game::lan::LanHost", value = "&mut *host" }]
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]

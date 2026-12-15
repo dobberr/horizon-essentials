@@ -28,7 +28,7 @@ use horizon_protocol::{
         play,
     },
 };
-use horizon_world::nbt::Tag;
+use horizon_core::nbt::Tag;
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Write},

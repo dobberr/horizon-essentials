@@ -128,7 +128,7 @@ impl GameHost<'_, '_> {
                     let mut events = Vec::new();
                     if let Some(hub) = self.hub_mut() {
                         with_state(|s| s.json["bypass"] = json!(true));
-                        hub.broadcast_chat(&message, &bound, line, &mut events);
+                        hub.broadcast_chat(&message, &bound, line, &[], &mut events);
                         with_state(|s| s.json["bypass"] = json!(false));
                     }
                     for event in events {

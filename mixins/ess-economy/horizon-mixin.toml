@@ -1,10 +1,10 @@
 [mod]
 id = "horizon-essentials-economy"
-version = "0.2.2"
+version = "0.2.3"
 priority = 100
 
 [compatibility]
-horizon_revision = "9669600c389ad6d205db4ec0bb061935f2a38d0c"
+horizon_revision = "b282ca2b34f6031f167fa8ed116f9f6f06246602"
 
 # Pure logic (also compiled by crates/ess-standalone for fast tests).
 [[module]]
@@ -32,7 +32,6 @@ target = "horizon_client::game::sign_edit::Game<'_>::lan_open_sign_editor"
 helper = "hook_open_sign_editor.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
-  { name = "host", ty = "&mut crate::game::lan::LanHost", value = "&mut *host" },
   { name = "conn", ty = "u32", value = "conn" },
   { name = "edit", ty = "&crate::game::sign_edit::SignEditor", value = "&edit" },
 ]
@@ -42,11 +41,10 @@ bindings = [
 id = "open-container"
 kind = "HEAD"
 cancellable = true
-target = "horizon_client::game::lan_actions::Game<'_>::lan_open_container"
+target = "horizon_client::game::lan_actions::menus::Game<'_>::lan_open_container"
 helper = "hook_open_container.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
-  { name = "host", ty = "&mut crate::game::lan::LanHost", value = "&mut *host" },
   { name = "conn", ty = "u32", value = "conn" },
   { name = "pos", ty = "(i32, i32, i32)", value = "pos" },
 ]
@@ -78,8 +76,9 @@ bindings = [
 [[injection]]
 id = "tick"
 kind = "HEAD"
-target = "horizon_client::game::native_hooks::Game<'_>::native_tick"
+target = "horizon_client::game::native_lifecycle::Game<'_>::native_lifecycle_server_tick_start"
 helper = "hook_tick.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "_world_running", ty = "bool", value = "world_running" },
 ]

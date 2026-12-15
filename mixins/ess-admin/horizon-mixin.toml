@@ -1,10 +1,10 @@
 [mod]
 id = "horizon-essentials-admin"
-version = "0.2.2"
+version = "0.2.3"
 priority = 100
 
 [compatibility]
-horizon_revision = "9669600c389ad6d205db4ec0bb061935f2a38d0c"
+horizon_revision = "b282ca2b34f6031f167fa8ed116f9f6f06246602"
 
 # Pure logic (also compiled by crates/ess-standalone for fast tests).
 [[module]]
@@ -23,7 +23,7 @@ source = "ess_glue_admin.rs"
 # Ban lists, user cache and the login check: a module inside game/dedicated.rs sees its private items.
 [[module]]
 id = "dedicated-admin"
-file = "crates/horizon-client/src/game/dedicated.rs"
+file = "crates/horizon-client/src/game/interface/dedicated/mod.rs"
 name = "ess_admin_dedicated"
 source = "ess_admin_dedicated.rs"
 
@@ -44,10 +44,10 @@ bindings = [
 id = "guest-list"
 kind = "HEAD"
 cancellable = true
-target = "horizon_client::game::lan_actions::Game<'_>::guest_command"
+target = "horizon_client::game::lan_actions::commands::Game<'_>::guest_command"
 helper = "hook_guest_list.rs"
 bindings = [
-  { name = "host", ty = "&mut crate::game::lan::LanHost", value = "&mut *host" },
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
   { name = "conn", ty = "u32", value = "conn" },
   { name = "command", ty = "&str", value = "command" },
 ]

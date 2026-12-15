@@ -102,3 +102,14 @@ impl GameHost<'_, '_> {
     }
 
 }
+
+/// `guest_command`'s `/list` shortcut: claimed straight into Essentials' queue for this guest, so
+/// Essentials' `/list` answers it on the next tick (the vanilla shortcut never runs).
+pub(super) fn claim_list(game: &mut super::Game<'_>, conn: u32, command: &str) -> bool {
+    let uuid = {
+        let Some(host) = game.lan.as_ref() else { return false };
+        host.hub.guest(conn).map(|g| g.uuid)
+    };
+    let Some(uuid) = uuid else { return false };
+    super::ess_glue::queue_command(game, Sender::Player(uuid), command)
+}

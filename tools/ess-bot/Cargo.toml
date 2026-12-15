@@ -13,4 +13,10 @@ description = "A scripted vanilla-protocol player for horizon-essentials' end-to
 [dependencies]
 horizon-protocol = { path = "../../target/mixins/pinned/crates/horizon-protocol" }
 horizon-world = { path = "../../target/mixins/pinned/crates/horizon-world" }
+horizon-core = { path = "../../target/mixins/pinned/crates/horizon-core" }
 serde_json = "1"
+
+# The pinned game patches libmimalloc-sys locally (third_party/); horizon-threads needs its
+# mi_thread_id, which the registry 0.1.49 lacks. Mirror the patch here.
+[patch.crates-io]
+libmimalloc-sys = { path = "../../target/mixins/pinned/third_party/libmimalloc-sys" }

@@ -64,22 +64,45 @@ fn ensure_started(game: &super::Game<'_>) {
     DATA_DIR.with_borrow_mut(|d| *d = Some(dir));
 }
 
-/// A command typed by a player or the console, before vanilla's dispatcher. The client also reaches
-/// `native_command` before sending a command to its server, so only a game serving its world claims it.
-pub(super) fn on_command(game: &mut super::Game<'_>, command: &str, ran: &mut bool) {
+/// Queue an Essentials command for the next tick when Essentials claims its label.
+/// A console command may come before the first tick: start Essentials here then.
+pub(super) fn queue_command(game: &mut super::Game<'_>, sender: ess_core::Sender, command: &str) -> bool {
     if !serves(game) || RUNNING_VANILLA.with_borrow(|r| *r) {
-        return;
+        return false;
     }
-    // A console command may come before the first tick: start Essentials here then.
     ensure_started(game);
     let claims = ESS.with_borrow(|ess| ess.as_ref().is_some_and(|e| e.claims(command)));
     if !claims {
-        return;
+        return false;
     }
+    QUEUE.with_borrow_mut(|q| q.push((sender, command.to_string())));
+    true
+}
+
+/// A command typed by a player or the console, before vanilla's dispatcher. The client also reaches
+/// `native_command` before sending a command to its server, so only a game serving its world claims it.
+pub(super) fn on_command(game: &mut super::Game<'_>, command: &str, ran: &mut bool) {
     let host = host_uuid(game);
     let sender = ess_core::command_sender(game.lan_acting_uuid, host);
-    QUEUE.with_borrow_mut(|q| q.push((sender, command.to_string())));
-    *ran = true;
+    if queue_command(game, sender, command) {
+        *ran = true;
+    }
+}
+
+/// A guest's command on a server game, heard at the top of `Game::guest_command`
+/// (`native_player_command`): claim it for Essentials and stop the vanilla run.
+pub(super) fn on_player_command(game: &mut super::Game<'_>, player: u128, command: &str, canceled: &mut bool) {
+    if queue_command(game, ess_core::Sender::Player(player), command) {
+        *canceled = true;
+    }
+}
+
+/// A dedicated console (or RCON) line, heard before the dispatcher
+/// (`native_console_command`): claim it for Essentials and stop the vanilla run.
+pub(super) fn on_console_command(game: &mut super::Game<'_>, command: &str, canceled: &mut bool) {
+    if queue_command(game, ess_core::Sender::Console, command) {
+        *canceled = true;
+    }
 }
 
 /// Once per server tick: start Essentials, notice joins and quits, run queued commands, tick.
@@ -176,7 +199,7 @@ fn span_json(text: &str, style: &Style) -> Value {
     Value::Object(o)
 }
 
-pub(super) fn nbt(spans: &[Span]) -> horizon_world::nbt::Tag {
+pub(super) fn nbt(spans: &[Span]) -> horizon_core::nbt::Tag {
     horizon_client::lan::data::component_nbt(&component(spans))
 }
 
@@ -194,8 +217,8 @@ impl GameHost<'_, '_> {
     pub(super) fn guest(&self, player: Uuid) -> Option<&horizon_client::lan::guest::Guest> {
         self.hub()?.guests.iter().find(|g| g.uuid == player && g.placed)
     }
-    pub(super) fn guest_mut(&mut self, player: Uuid) -> Option<&mut horizon_client::lan::guest::Guest> {
-        self.hub_mut()?.guests.iter_mut().find(|g| g.uuid == player && g.placed)
+    pub(super) fn update_guest<T>(&mut self, player: Uuid, f: impl FnOnce(&mut horizon_client::lan::guest::Guest) -> T) -> Option<T> {
+        self.hub_mut()?.guests.update_by_uuid(player, |g| g.placed, f)
     }
     pub(super) fn conn(&self, player: Uuid) -> Option<u32> {
         self.guest(player).map(|g| g.conn)
@@ -305,7 +328,7 @@ impl Host for GameHost<'_, '_> {
             return Some(Loc { world, x: p.position.x, y: p.position.y, z: p.position.z, yaw: p.yaw, pitch: p.pitch });
         }
         let g = self.guest(player)?;
-        Some(Loc { world: g.dimension.clone(), x: g.position[0], y: g.position[1], z: g.position[2], yaw: g.yaw, pitch: g.pitch })
+        Some(Loc { world: g.dimension.as_str().to_owned(), x: g.position[0], y: g.position[1], z: g.position[2], yaw: g.yaw, pitch: g.pitch })
     }
     fn teleport(&mut self, player: Uuid, to: &Loc) -> bool {
         if self.is_host(player) {
@@ -322,8 +345,7 @@ impl Host for GameHost<'_, '_> {
         let same = self.hub().is_some_and(|h| h.guests[i].dimension == to.world);
         if same {
             if let Some(hub) = self.hub_mut() {
-                hub.guests[i].yaw = to.yaw;
-                hub.guests[i].pitch = to.pitch;
+                hub.guests.update(i, |g| { g.yaw = to.yaw; g.pitch = to.pitch; });
                 hub.teleport(i, Some(at));
             }
         } else {

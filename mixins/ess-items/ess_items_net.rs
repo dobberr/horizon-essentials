@@ -5,7 +5,7 @@
 
 use horizon_protocol::buf::Writer;
 use horizon_protocol::item::{Component, Stack, component};
-use horizon_world::nbt::Tag;
+use horizon_core::nbt::Tag;
 use std::cell::Cell;
 use std::ops::ControlFlow;
 

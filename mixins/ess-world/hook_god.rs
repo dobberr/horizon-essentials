@@ -4,11 +4,11 @@
 fn ess_god(
     motion: &mut PlayerMotion,
     resources: &HealthResources,
-    source: &DamageTypeId,
+    source: DamageTypeId,
 ) -> core::ops::ControlFlow<Result<BlockOutcome>> {
     let name = resources
         .damage
-        .definition(*source)
+        .definition(source)
         .map(|d| d.name.trim_start_matches("minecraft:").to_string())
         .unwrap_or_default();
     let wanted = format!("essentials:nodmg_{name}");

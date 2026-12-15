@@ -110,14 +110,14 @@ jobs:
             echo "horizon-mixins $(jq -r .horizon_mixins_revision compatibility.json)"
             echo "glibc >= $need (built on Debian bookworm)"
           } > dist/BUILD-INFO.txt
-          (cd dist && sha256sum horizon-engine-essentials horizon_essentials.hnmod > SHA256SUMS)
+          (cd dist && sha256sum horizon-engine-essentials horizon_essentials.hmod > SHA256SUMS)
           cat dist/BUILD-INFO.txt dist/SHA256SUMS
 
-      - name: Upload native mod (.hnmod)
+      - name: Upload native mod (.hmod)
         uses: actions/upload-artifact@v7
         with:
-          name: horizon_essentials.hnmod
-          path: horizon-essentials/dist/horizon_essentials.hnmod
+          name: horizon_essentials.hmod
+          path: horizon-essentials/dist/horizon_essentials.hmod
           archive: false
           if-no-files-found: error
 

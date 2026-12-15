@@ -1,10 +1,10 @@
 [mod]
 id = "horizon-essentials-social"
-version = "0.2.2"
+version = "0.2.3"
 priority = 100
 
 [compatibility]
-horizon_revision = "9669600c389ad6d205db4ec0bb061935f2a38d0c"
+horizon_revision = "b282ca2b34f6031f167fa8ed116f9f6f06246602"
 
 # Pure logic (also compiled by crates/ess-standalone for fast tests).
 [[module]]
@@ -84,11 +84,10 @@ bindings = [
 id = "guest-command"
 kind = "HEAD"
 cancellable = true
-target = "horizon_client::game::lan_actions::Game<'_>::guest_command"
+target = "horizon_client::game::lan_actions::commands::Game<'_>::guest_command"
 helper = "hook_guest_command.rs"
 bindings = [
   { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
-  { name = "host", ty = "&mut LanHost", value = "&mut *host" },
   { name = "conn", ty = "u32", value = "conn" },
   { name = "command", ty = "&str", value = "command" },
 ]
@@ -97,8 +96,9 @@ bindings = [
 [[injection]]
 id = "tick"
 kind = "HEAD"
-target = "horizon_client::game::native_hooks::Game<'_>::native_tick"
+target = "horizon_client::game::native_lifecycle::Game<'_>::native_lifecycle_server_tick_start"
 helper = "hook_tick.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "_world_running", ty = "bool", value = "world_running" },
 ]

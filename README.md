@@ -35,9 +35,9 @@ Choose your setup below:
 Use all Essentials commands directly in your singleplayer worlds and local LAN games:
 
 1. **Download the mod**:
-   Grab **`horizon_essentials.hnmod`** from the [latest release](../../releases/latest).
+   Grab **`horizon_essentials.hmod`** from the [latest release](../../releases/latest).
 2. **Put it in your mods folder**:
-   In the Horizon launcher, open your instance's **`mods/`** directory and drop `horizon_essentials.hnmod` inside.
+   In the Horizon launcher, open your instance's **`mods/`** directory and drop `horizon_essentials.hmod` inside.
 3. **Enable & build**:
    * Open launcher **Settings** → **Game** → toggle on **Native mods (experimental)**.
    * Click **Build** (confirm *"I trust these mods: build"*). The launcher compiles the mod into an instance build.
@@ -72,12 +72,12 @@ chmod +x horizon-engine-essentials
 ./horizon-engine-essentials --resources resources --dedicated --nogui --port 25565
 ```
 
-#### Option C: Build the Server Engine from `.hnmod`
+#### Option C: Build the Server Engine from `.hmod`
 
 If you want the launcher to compile the dedicated server binary from the `.hnmod` bundle:
 
 ```sh
-horizon-launcher native-build horizon_essentials.hnmod --server-output ~/server-export --trust-native-code
+horizon-launcher native-build horizon_essentials.hmod --server-output ~/server-export --trust-native-code
 ```
 
 Then pack `~/server-export` and upload it to your server as described in the `horizon-egg` guide.
@@ -173,10 +173,10 @@ python3 tools/horizon.py test  # the same tests inside Horizon
 python3 tools/e2e/run.py       # a real server with test players
 ```
 
-Packaging native mod archive (`.hnmod`):
+Packaging native mod archive (`.hmod`):
 
 ```sh
-python3 tools/pack.py          # creates horizon_essentials.hnmod in dist/
+python3 tools/pack.py          # creates horizon_essentials.hmod in dist/
 python3 tools/pack.py --verify-engine  # also validates with Horizon's native bundle reader
 ```
 

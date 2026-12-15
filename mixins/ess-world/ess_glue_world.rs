@@ -77,10 +77,10 @@ impl GameHost<'_, '_> {
     fn send_abilities(&mut self, player: Uuid) {
         let (allowed, (walk, fly)) = glue(|g| (g.allowed.contains(&player), g.speeds.get(&player).copied().unwrap_or((0.2, 0.1))));
         let Some(guest) = self.guest(player) else { return };
-        let mut flags = guest.ability_flags();
+        let mut flags = guest.abilities.flags();
         if allowed {
             flags |= 4;
-            if guest.flying {
+            if guest.abilities.flying {
                 flags |= 2;
             }
         }
@@ -197,9 +197,7 @@ impl GameHost<'_, '_> {
             GameMode::Spectator => M::Spectator,
         };
         self.in_turn(player, |g| g.set_game_mode(m));
-        if let Some(g) = self.guest_mut(player) {
-            g.game_mode = mode_id(mode);
-        }
+        self.update_guest(player, |g| g.game_mode = mode_id(mode));
         // Bukkit keeps allowFlight across survival modes only when a plugin sets it again.
         if matches!(mode, GameMode::Creative | GameMode::Spectator) {
             glue(|g| g.allowed.insert(player));
@@ -220,9 +218,7 @@ impl GameHost<'_, '_> {
                 let _ = p.set_health(health.clamp(0.0, max) as f32, false);
             }
         });
-        if let Some(g) = self.guest_mut(player) {
-            g.health = health as f32;
-        }
+        self.update_guest(player, |g| g.health = health as f32);
     }
     pub(super) fn world_food(&mut self, player: Uuid) -> (i32, f32) {
         self.guest(player).map_or((20, 5.0), |g| (g.food, g.saturation))
@@ -235,10 +231,10 @@ impl GameHost<'_, '_> {
                 p.health.food.exhaustion = 0.0;
             }
         });
-        if let Some(g) = self.guest_mut(player) {
+        self.update_guest(player, |g| {
             g.food = food.clamp(0, 20);
             g.saturation = saturation;
-        }
+        });
     }
     pub(super) fn world_set_fire_ticks(&mut self, player: Uuid, ticks: i32) {
         self.in_turn(player, |g| {
@@ -269,15 +265,13 @@ impl GameHost<'_, '_> {
         }
     }
     pub(super) fn world_flying(&mut self, player: Uuid) -> bool {
-        self.guest(player).is_some_and(|g| g.flying)
+        self.guest(player).is_some_and(|g| g.abilities.flying)
     }
     pub(super) fn world_set_allow_flight(&mut self, player: Uuid, allow: bool) {
         let creative = self.guest(player).is_some_and(|g| g.game_mode == CREATIVE || g.game_mode == SPECTATOR);
         glue(|g| if allow { g.allowed.insert(player) } else { g.allowed.remove(&player) });
         if !allow && !creative {
-            if let Some(g) = self.guest_mut(player) {
-                g.flying = false;
-            }
+            self.update_guest(player, |g| g.abilities.flying = false);
         }
         if !creative {
             self.body_flag(player, "fly", allow);
@@ -300,9 +294,7 @@ impl GameHost<'_, '_> {
     }
     pub(super) fn world_set_flying(&mut self, player: Uuid, flying: bool) {
         let may = self.world_allow_flight(player);
-        if let Some(g) = self.guest_mut(player) {
-            g.flying = flying && may;
-        }
+        self.update_guest(player, |g| g.abilities.flying = flying && may);
         self.send_abilities(player);
     }
     pub(super) fn world_set_fly_speed(&mut self, player: Uuid, speed: f32) {
@@ -431,7 +423,7 @@ pub(super) fn on_tick(game: &mut super::Game<'_>) {
     let mut host = GameHost { game: &mut *game };
     let online = host.online();
     for p in &online {
-        let Some((entity, dim, mode)) = host.guest(*p).map(|g| (g.entity_id, g.dimension.clone(), g.game_mode)) else { continue };
+        let Some((entity, dim, mode)) = host.guest(*p).map(|g| (g.entity_id, g.dimension.as_str().to_owned(), g.game_mode)) else { continue };
         let now = (entity, dim, mode);
         let before = glue(|g| g.seen.insert(*p, now.clone()));
         if before.as_ref() != Some(&now) {
@@ -477,7 +469,7 @@ fn restore_kept(host: &mut GameHost, player: Uuid) {
         return;
     }
     let Some(kept) = glue(|g| g.kept.remove(&player)) else { return };
-    if let Some(g) = host.guest_mut(player) {
+    host.update_guest(player, |g| {
         if let Some((inv, armor, offhand)) = kept.inventory {
             for (slot, item) in inv.into_iter().enumerate() {
                 if item.is_some() && slot < g.inventory.len() {
@@ -498,15 +490,16 @@ fn restore_kept(host: &mut GameHost, player: Uuid) {
             g.xp_progress = progress;
             g.xp_total = total;
         }
-    }
+    });
 }
 
 // ----- Death (hook_world_death.rs) ----------------------------------------------------------------
 
 /// Before a guest's death is processed: keepinv / keepxp (EssentialsEntityListener) take the inventory and the
 /// experience out of the drops until the respawn; cursed items follow vanishing/binding-items-policy.
-pub(super) fn on_guest_die(host: &mut super::lan::LanHost, conn: u32) {
-    let Some(g) = host.hub.guests.iter_mut().find(|g| g.conn == conn) else { return };
+pub(super) fn on_guest_die(game: &mut super::Game<'_>, conn: u32) {
+    let Some(host) = game.lan.as_mut() else { return };
+    host.hub.guests.update_connection(conn, |g| {
     if g.health > 0.0 || g.dead {
         return;
     }
@@ -549,6 +542,7 @@ pub(super) fn on_guest_die(host: &mut super::lan::LanHost, conn: u32) {
         let uuid = g.uuid;
         glue(|w| w.kept.insert(uuid, kept));
     }
+    });
 }
 
 // ----- Network (Discord REST, GeoIP download, XMPP) ------------------------------------------------
