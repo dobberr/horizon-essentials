@@ -28,11 +28,7 @@ The goal is `PARITY.md` at 100%: every command and feature done, or `partial` wi
   kind, a dispatcher change), write it in `mixins/ess-<area>/CORE-REQUESTS.md` and work around it meanwhile.
 - **Never** edit the Horizon checkout or `target/mixins/*` by hand; never commit game files, binaries or
   `target/`. Don't touch `~/.local/share/horizon*` (the e2e runner uses scratch homes).
-- **Git:** work on your branch in your worktree. Commit often; every commit message ends with
-  ```
-  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-  Claude-Session: https://claude.ai/code/session_013GDYUAVaRDM8xjbypsA8iQ
-  ```
+- **Git:** work on your branch in your worktree. Commit often; write what changed and why.
   No pushes, no merges, no rebases of others' work: the lead merges.
 
 ## Layout
