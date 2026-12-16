@@ -278,7 +278,7 @@ impl GameHost<'_, '_> {
                 };
                 self.in_level(&dim, |game| {
                     game.as_guest(conn, |g| {
-                        g.open_station(pos, block, true);
+                        g.open_station(pos, block);
                     });
                     let (window, open) = match game.lan.as_ref() {
                         Some(lan) => (
@@ -402,10 +402,14 @@ impl GameHost<'_, '_> {
                 continue;
             }
             let key = v.key;
+            // The stand-in chest is gone (the engine cleared it on close, or it was
+            // removed): emit nothing rather than a fabricated all-empty read, which
+            // close handlers would apply to the owner's real inventory.
             let stacks = self.in_level(&v.dim, |game| match game.world.block_entities.remove(&key) {
-                Some(BlockEntity::Chest(items)) => items,
-                _ => Vec::new(),
+                Some(BlockEntity::Chest(items)) => Some(items),
+                _ => None,
             });
+            let Some(stacks) = stacks else { continue };
             let mut items: Vec<Option<Item>> = stacks.iter().map(opt_item).collect();
             items.resize(v.size, None);
             out.push((v.player, v.tag, items));

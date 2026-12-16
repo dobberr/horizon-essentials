@@ -96,6 +96,15 @@ fn load_config(ess: &mut Ess) -> Value {
     config
 }
 
+/// `/essentials reload`: forget the loaded config and connection; the next tick
+/// reconnects with the config as it now stands on disk.
+pub fn reload(ess: &mut Ess) {
+    let st = ess.state::<XmppState>();
+    st.started = false;
+    st.conn = None;
+    st.reconnect_at = None;
+}
+
 /// XMPPManager.isConfigValid: a server other than the sample's.
 pub fn config_valid(config: &Value) -> bool {
     cfg_str(config, "xmpp.server").is_some_and(|s| !s.is_empty() && s != "example.com")

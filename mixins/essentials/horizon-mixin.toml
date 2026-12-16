@@ -6,7 +6,7 @@ version = "0.2.3"
 priority = 100
 
 [compatibility]
-horizon_revision = "b282ca2b34f6031f167fa8ed116f9f6f06246602"
+horizon_revision = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 
 # ----- Pure modules (also compiled by crates/ess-standalone) -----
 [[module]]
@@ -111,3 +111,15 @@ bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
   { name = "line", ty = "&str", value = "line" },
 ]
+
+# Full-source builds only (pack.py drops this module from the .hmod: the template
+# executable loads native libraries through its own entry). tools/horizon.py points
+# horizon_game::main's main_with call at ess_native_load::load_for_game so checked
+# native libraries beside the exe (anti-xray, chat-guard) load in this build too.
+[[module]]
+id = "native-load"
+file = "crates/horizon-mod-host/src/native_libraries.rs"
+name = "ess_native_load"
+source = "ess_native_load.rs"
+visibility = "pub"
+

@@ -1063,14 +1063,17 @@ fn teleport_back(ctx: &mut Ctx, user: Uuid) -> CmdResult {
     let requester = ctx.sender.player();
     if requester.is_some() {
         let here = ctx.host.location(user).map(|l| l.world).unwrap_or_default();
-        if here != last.world && ctx.ess.config_bool("world-teleport-permissions", false) {
+        let cross_world = here != last.world;
+        if cross_world && ctx.ess.config_bool("world-teleport-permissions", false) {
             let node = format!("essentials.worlds.{last_world}");
             if !has_p(ctx.ess, ctx.host, user, &node) {
                 return Err(CmdError::Tl("noPerm", vec![Arg::Plain(node)]));
             }
         }
+        // essentials.back.into.<world> gates entering a *different* world, not
+        // returning within the world you are already in.
         let node = format!("essentials.back.into.{last_world}");
-        if !ctx.has(&node) {
+        if cross_world && !ctx.has(&node) {
             return Err(CmdError::Tl("noPerm", vec![Arg::Plain(node)]));
         }
     }
@@ -2758,11 +2761,19 @@ mod tests {
     }
 
     #[test]
-    fn back_needs_back_into_world() {
+    fn back_same_world_needs_no_into_permission_but_cross_world_does() {
         let (mut t, a) = home_player("");
         perms(&mut t, "essentials.home, essentials.back", "");
         t.cmd(a, "/home");
+        // Same world (overworld -> overworld): no back.into node needed.
+        assert_eq!(t.cmd(a, "/back"), ["Returning to previous location."]);
+        assert_eq!(xyz(&mut t, a), ow(0.5, 64.0, 0.5));
+        // Cross-world (nether -> overworld destination): gated on back.into.<world>.
+        at(&mut t, a, "minecraft:the_nether", 1.5, 64.0, 1.5);
         assert_eq!(t.cmd(a, "/back"), ["Error: You do not have the essentials.back.into.world permission."]);
+        perms(&mut t, "essentials.home, essentials.back, essentials.back.into.*", "");
+        assert_eq!(t.cmd(a, "/back"), ["Returning to previous location."]);
+        assert_eq!(xyz(&mut t, a), ow(10.5, 64.0, 10.5));
     }
 
     #[test]

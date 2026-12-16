@@ -915,6 +915,11 @@ fn on_container_close(ess: &mut Ess, host: &mut dyn Host, viewer: Uuid, tag: &st
         return;
     }
     let current = host.inventory(owner);
+    // An all-empty read-back against a non-empty inventory is a bogus close (the
+    // backing store was already cleared): never wipe the owner's inventory on it.
+    if items.iter().take(41).all(|i| i.is_none()) && current.iter().take(41).any(|i| i.is_some()) {
+        return;
+    }
     for (slot, now) in current.iter().enumerate().take(41) {
         let new = items.get(slot).cloned().flatten();
         if *now != new {
@@ -2295,6 +2300,9 @@ fn cmd_essentials(ctx: &mut Ctx, args: &[String]) -> CmdResult {
         "reload" => {
             ctx.ess.reload();
             st(ctx.ess).jails = None;
+            crate::game::ess_discord::reload(ctx.ess);
+            crate::game::ess_geoip::reload(ctx.ess, ctx.host);
+            crate::game::ess_xmpp::reload(ctx.ess);
             ctx.tl("essentialsReload", &[Arg::Plain(ESS_VERSION.into())]);
         }
         "version" | "ver" => {
@@ -3259,6 +3267,20 @@ mod tests {
         assert_eq!(t.host.p(bob).inventory[0], Some(Item::new("diamond", 3)));
         // Other areas' containers are not ours.
         assert_eq!(t.ess.on_container_click(&mut t.host, carol, "kit:x", 0), Allow::Yes);
+    }
+
+    #[test]
+    fn invsee_close_with_empty_read_never_wipes_owner() {
+        let (mut t, alice, bob) = server();
+        t.host.p(bob).inventory[0] = Some(Item::new("diamond_sword", 1));
+        t.host.p(bob).inventory[38] = Some(Item::new("iron_chestplate", 1));
+        t.cmd(alice, "/invsee Bob");
+        let open = t.host.p(alice).open.clone().unwrap();
+        // A modify-capable viewer closes, but the read-back arrived all-empty
+        // (backing store already cleared): the owner's inventory must survive.
+        t.ess.on_container_close(&mut t.host, alice, &open.tag, &vec![None; 45]);
+        assert_eq!(t.host.p(bob).inventory[0], Some(Item::new("diamond_sword", 1)));
+        assert_eq!(t.host.p(bob).inventory[38], Some(Item::new("iron_chestplate", 1)));
     }
 
     // ----- Jails ---------------------------------------------------------------------------------------------------

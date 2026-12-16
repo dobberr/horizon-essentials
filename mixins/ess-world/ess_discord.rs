@@ -1879,6 +1879,24 @@ mod tests {
         assert_eq!(t.cmd(alice, "/dbc primary hi"), ["Error: No token provided! Please follow the tutorial in the config in order to setup the plugin."]);
     }
 
+    #[test]
+    fn essentials_reload_picks_up_discord_token() {
+        let mut t = TestServer::new();
+        let alice = join(&mut t, "Alice");
+        t.op("Alice");
+        assert_eq!(t.cmd(alice, "/dbc primary hi"), ["Error: No token provided! Please follow the tutorial in the config in order to setup the plugin."]);
+        write_merged(&t, "discord/config.yml", &[CFG]);
+        assert_eq!(t.console("essentials reload"), ["Essentials reloaded 2.21.0-horizon."]);
+        t.tick(1);
+        let reqs = take(&mut t);
+        assert!(reqs.iter().any(|(_, _, url, _)| url.ends_with("/users/@me")), "startup requests after reload: {reqs:?}");
+        t.cmd(alice, "/dbc primary hi");
+        t.tick(1);
+        let sent = posts_to(&take(&mut t), "/channels/100/messages");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["content"], "hi");
+    }
+
     // ----- MC -> Discord ----------------------------------------------------------------------------
 
     #[test]

@@ -108,6 +108,28 @@ def _patch_upstream_test_compile(root):
         file.write_text(text.replace(old, old + "\n                size_answer: None,"))
 
 
+def _patch_game_main(root):
+    """Point horizon_game::main's main_with call at the ess_native_load support
+    module (injected into horizon-mod-host's native_libraries) so checked native
+    libraries beside the executable load in full-source builds too, exactly as
+    the template entry loads them. Also re-export that module at the crate root
+    (its parent module is private)."""
+    lib = root / "crates/horizon-game/src/lib.rs"
+    if lib.exists():
+        text = lib.read_text()
+        old = "horizon_mod_host::main_with(Vec::new(), &[], &[], startup);"
+        new = ("{ let (entries, slots, built) = horizon_mod_host::ess_native_load::load_for_game(); "
+               "horizon_mod_host::main_with(entries, &slots, Box::leak(built.into_boxed_slice()), startup); }")
+        if old in text:
+            lib.write_text(text.replace(old, new))
+    host = root / "crates/horizon-mod-host/src/lib.rs"
+    if host.exists():
+        text = host.read_text()
+        old = "pub use native_libraries::{GAME_BUILD_ID, RUSTC_VERSION, main};"
+        if old in text and "ess_native_load" not in text:
+            host.write_text(text.replace(old, old + "\npub use native_libraries::ess_native_load;"))
+
+
 def materialize_game_modules(root):
     """Expand the generated module-list includes in a disposable staged copy so tools that
     traverse source (horizon-mixins) can resolve the modules. Mirrors
@@ -164,7 +186,7 @@ def stage(horizon, stages):
     if not (horizon / ".git").exists():
         raise ValueError("--horizon must be a Git checkout (including a worktree)")
     subprocess.run(["git", "-C", str(horizon), "cat-file", "-e", PIN + "^{commit}"], check=True, capture_output=True)
-    inputs = {"revision": PIN.encode(), "export-schema": b"10"}
+    inputs = {"revision": PIN.encode(), "export-schema": b"11"}
     signature = digest(b"".join(k.encode() + b"\0" + value for k, value in sorted(inputs.items())))
     stages.mkdir(parents=True, exist_ok=True)
     out = stages / signature[:20]
@@ -209,6 +231,7 @@ def stage(horizon, stages):
         # follow the build script's OUT_DIR includes.
         materialize_game_modules(temporary)
         _patch_upstream_test_compile(temporary)
+        _patch_game_main(temporary)
         (temporary / ".horizon-revision").write_text(PIN + "\n")
         # The source tree itself is deterministic. Cargo outputs live elsewhere.
         files = {str(p.relative_to(temporary)): digest(p.read_bytes())
@@ -285,7 +308,8 @@ def main():
                 command.extend([TEST_FILTER, "--", "--nocapture"])
             with lock(target.parent / (target.name + ".mod-template.lock")):
                 run_start = time.monotonic()
-                result = subprocess.run(command, cwd=output, capture_output=True, text=True)
+                env = dict(os.environ, HORIZON_GAME_BUILD_ID=PIN)
+                result = subprocess.run(command, cwd=output, capture_output=True, text=True, env=env)
             report.update(cargo_seconds=time.monotonic()-run_start, cargo_command=command,
                           cargo_exit=result.returncode)
             log = ROOT / "target" / f"horizon-{args.action}.log"

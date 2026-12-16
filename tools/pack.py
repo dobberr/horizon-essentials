@@ -155,6 +155,11 @@ def collect(compat: dict):
         if area == "essentials":
             version = toml_data["mod"]["version"]
         for mod in toml_data.get("module", []):
+            if mod["id"] == "native-load":
+                # Full-source only (see horizon-mixin.toml): the template route
+                # registers libraries through its own entry, and this support
+                # module lives in horizon-mod-host, not the game crate.
+                continue
             row = {k: mod[k] for k in ("id", "file", "name")}
             row["source"] = f"src/modules/{mod['source']}"
             if "visibility" in mod:
@@ -162,6 +167,11 @@ def collect(compat: dict):
             modules.append(row)
             files[row["source"]] = (area_dir / mod["source"]).read_bytes()
         for inj in toml_data.get("injection", []):
+            if inj["id"] in ("game-main", "game-main-bin"):
+                # Full-source entry overwrite (see horizon-mixin.toml): the template
+                # executable already enters through the mod host, and horizon_game::main
+                # is not in the SDK function index.
+                continue
             row = {k: inj[k] for k in ("id", "target", "kind")}
             helper = inj["helper"]
             # Resolve same-site hook file/id collisions between areas (one package now).
