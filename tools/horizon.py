@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Export pinned sources, apply horizon-essentials and build or test the Horizon server.
 
+  stage   materialize the pinned Horizon with our mixins into target/mixins/modded
+  check   compile the staged game as a check
+  build   the SDK set: target/horizon-cargo/engine (template exe + shared libraries)
+  test    run our L2 tests inside the staged game crate
+
 Adapted from horizon-native-mod-template's tools/horizon.py (MIT). Shared checkouts default to the
 folder that holds this repository's main checkout (~/Projects/horizon-mods), so every git worktree
 of the repository finds the same `horizon` and `horizon-mixins` clones."""
@@ -128,6 +133,30 @@ def _patch_game_main(root):
         old = "pub use native_libraries::{GAME_BUILD_ID, RUSTC_VERSION, main};"
         if old in text and "ess_native_load" not in text:
             host.write_text(text.replace(old, old + "\npub use native_libraries::ess_native_load;"))
+
+
+def _patch_prebuilt_for_modded_tree(root):
+    """Make the SDK builder usable on the staged tree, which is a copy without .git: the
+    build identity comes from the pin instead of `git rev-parse`, and the staging pass reads
+    the working tree instead of `git archive <commit>` (the staged tree already holds the
+    commit's files with our modules in them). Staged copy only."""
+    file = root / "tools/prebuilt_game.py"
+    if not file.exists():
+        return
+    text = file.read_text()
+    old_head = '''def head() -> str:\n    return run(["git", "rev-parse", "HEAD"], cwd=ROOT).strip()'''
+    new_head = '''def head() -> str:\n    return os.environ.get("HORIZON_GAME_BUILD_ID") or "''' + PIN + '''"'''
+    if old_head in text:
+        text = text.replace(old_head, new_head)
+    start = text.find("def tracked_blobs(")
+    end = text.find("\n\ndef head()")
+    if start != -1 and end != -1 and "git archive" in text[start:end]:
+        text = (
+            text[:start]
+            + '''def tracked_blobs(root: Path, commit: str, paths: tuple[str, ...] = ()):\n    # The staged tree has no .git: walk it instead of `git archive` (its files are the\n    # commit's, with our modules already in them, and LF line endings).\n    for base, dirs, files in os.walk(root):\n        dirs[:] = [d for d in dirs if d not in (".git", "target", "node_modules")]\n        for name in files:\n            full = Path(base) / name\n            if full.is_symlink() or not full.is_file():\n                continue\n            rel = full.relative_to(root).as_posix()\n            if paths and not any(rel == p or rel.startswith(p.rstrip("/") + "/") for p in paths):\n                continue\n            yield rel, full.read_bytes()'''
+            + text[end:]
+        )
+    file.write_text(text)
 
 
 def materialize_game_modules(root):
@@ -299,16 +328,20 @@ def main():
             if args.action == "test":
                 command = ["cargo", "test", "--locked", "--offline", "-p", "horizon-client",
                            "--lib", "--no-default-features", "--target-dir", str(target)]
+            elif args.action == "build":
+                # The SDK build: the small template executable plus the game as a shared
+                # library beside it, the layout the launcher and a dedicated server ship.
+                _patch_prebuilt_for_modded_tree(output)
+                command = [sys.executable, "tools/prebuilt_game.py", "build",
+                           str(target / "engine"), "--server"]
             else:
                 command = ["cargo", args.action, "--locked", "--offline", "-p", "horizon-game",
                            "--bin", "horizon-client", "--no-default-features", "--target-dir", str(target)]
-            if args.action == "build":
-                command.extend(["--profile", "fast"])
             if args.action == "test":
                 command.extend([TEST_FILTER, "--", "--nocapture"])
             with lock(target.parent / (target.name + ".mod-template.lock")):
                 run_start = time.monotonic()
-                env = dict(os.environ, HORIZON_GAME_BUILD_ID=PIN)
+                env = dict(os.environ, HORIZON_GAME_BUILD_ID=PIN, CARGO_TARGET_DIR=str(target))
                 result = subprocess.run(command, cwd=output, capture_output=True, text=True, env=env)
             report.update(cargo_seconds=time.monotonic()-run_start, cargo_command=command,
                           cargo_exit=result.returncode)
@@ -320,7 +353,7 @@ def main():
                 print(json.dumps(report), file=sys.stderr)
                 return result.returncode
             if args.action == "build":
-                report["binary"] = str(target / "fast/horizon-client")
+                report["engine"] = str(target / "engine")
         print(json.dumps(report, indent=2))
         return 0
 

@@ -64,6 +64,13 @@ file = "crates/horizon-client/src/game.rs"
 name = "ess_glue"
 source = "ess_glue.rs"
 
+# The punishment commands other mods reach through the engine's command tree.
+[[module]]
+id = "glue-commands"
+file = "crates/horizon-client/src/game.rs"
+name = "ess_glue_commands"
+source = "ess_glue_commands.rs"
+
 # Every command a player (or the console) types reaches this before vanilla's dispatcher.
 [[injection]]
 id = "command"
@@ -110,6 +117,29 @@ helper = "hook_console_command.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
   { name = "line", ty = "&str", value = "line" },
+]
+
+# Essentials' punishment commands join the session's command tree (register_commands), so
+# other mods (chat-guard) can see them through `command_info` and run them.
+[[injection]]
+id = "register-commands"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::base::Game<'_>::native_register_commands"
+helper = "hook_register_commands.rs"
+bindings = [
+  { name = "commands", ty = "&mut Vec<mod_api::Command>", value = "commands" },
+]
+
+# A bridged command that reached the tree (run_mod_command) goes back to Essentials.
+[[injection]]
+id = "run-mod-command"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::base::Game<'_>::native_run_mod_command"
+helper = "hook_run_mod_command.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "command", ty = "&mod_api::CommandInvocation", value = "command" },
+  { name = "ran", ty = "&mut bool", value = "&mut *ran" },
 ]
 
 # Full-source builds only (pack.py drops this module from the .hmod: the template
